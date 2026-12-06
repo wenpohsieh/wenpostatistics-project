@@ -1,0 +1,530 @@
+多水平DOE响应值加大
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>多水平DOE分析平台</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css">
+    <style>
+       .doe-container { width: 100%; padding: 15px; }
+       .step-section { margin-bottom: 20px; padding: 15px; }
+       .factor-group { grid-template-columns: 1fr; gap: 15px; }
+       .level-input { margin: 8px 0; }
+       .response-input { margin: 5px 0; }
+       .alert-danger { font-size: 0.8em; }
+       .chart-container { height: 300px; margin: 20px 0; }
+       .analysis-panel { padding: 15px; }
+    </style>
+</head>
+<body>
+    <div class="doe-container">
+        <!-- 标题栏与模板下载 -->
+        <div class="d-flex justify-content-between align-items-center mb-4">
+            <h2 class="text-primary">DOE分析平台</h2>
+            <div>
+                <button class="btn btn-secondary template-btn" onclick="downloadTemplate(2, 2)">
+                    下载2因子2水平CSV模板 <i class="bi bi-filetype-csv"></i>
+                </button>
+                <button class="btn btn-secondary template-btn" onclick="downloadTemplate(2, 3)">
+                    下载2因子3水平CSV模板 <i class="bi bi-filetype-csv"></i>
+                </button>
+                <button class="btn btn-secondary template-btn" onclick="downloadTemplate(3, 2)">
+                    下载3因子2水平CSV模板 <i class="bi bi-filetype-csv"></i>
+                </button>
+                <button class="btn btn-secondary template-btn" onclick="downloadTemplate(3, 3)">
+                    下载3因子3水平CSV模板 <i class="bi bi-filetype-csv"></i>
+                </button>
+            </div>
+        </div>
+        <!-- 步骤1：实验参数配置 -->
+        <div class="step-section" id="step1">
+            <h3 class="mb-4">❶ 配置实验参数</h3>
+            <!-- 因子数与水平数选择 -->
+            <div class="row mb-4">
+                <div class="col-md-6">
+                    <label class="form-label">因子数量</label>
+                    <select class="form-control" id="factorCount" onchange="updateFactorUI()">
+                        <option value="2">2个因子</option>
+                        <option value="3">3个因子</option>
+                    </select>
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label">因子水平数</label>
+                    <select class="form-control" id="levelCount" onchange="updateLevelUI()">
+                        <option value="2">2水平 (-1, +1)</option>
+                        <option value="3">3水平 (-1, 0, +1)</option>
+                    </select>
+                </div>
+            </div>
+            <!-- 因子水平输入区域 -->
+            <div id="factorSection" class="mt-5"></div>
+            <button class="btn btn-primary btn-lg mt-4" onclick="generateExperimentPlan()">
+                生成实验计划 <i class="bi bi-table"></i>
+            </button>
+            <div class="file-upload mt-4">
+                <input type="file" id="dataUpload" accept=".csv" hidden>
+                <button class="btn btn-secondary" onclick="triggerFileUpload()">
+                    导入CSV数据 <i class="bi bi-filetype-csv"></i>
+                </button>
+                <span class="alert-info">支持CSV格式，请使用模板文件</span>
+            </div>
+        </div>
+        <!-- 步骤2：实验计划与分析 -->
+        <div class="step-section d-none" id="step2">
+            <h3 class="mb-4">❷ 实验计划表格</h3>
+            <div class="table-responsive">
+                <table class="table table-hover table-striped">
+                    <thead>
+                        <tr>
+                            <th>实验序号</th>
+                            <th>因子编码值</th>
+                            <th id="factorHeaders"></th>
+                            <th>响应值 (Y)</th>
+                        </tr>
+                    </thead>
+                    <tbody id="experimentBody"></tbody>
+                </table>
+            </div>
+            <div class="mt-4 d-flex flex-column gap-3">
+                <button class="btn btn-secondary" onclick="goBackToStep1()">
+                    返回参数配置 <i class="bi bi-arrow-left"></i>
+                </button>
+                <button class="btn btn-info" onclick="generateRandomResponses()">
+                    随机生成响应值 <i class="bi bi-random"></i>
+                </button>
+                <button class="btn btn-primary" onclick="performStatisticalAnalysis()">
+                    执行统计分析 <i class="bi bi-graph-up"></i>
+                </button>
+            </div>
+            <!-- 主效应图 -->
+            <div class="chart-container">
+                <h4>主效应分析图</h4>
+                <canvas id="mainEffectChart"></canvas>
+            </div>
+            <!-- 残差散点图 -->
+            <div class="chart-container">
+                <h4>残差分布散点图</h4>
+                <canvas id="residualChart"></canvas>
+            </div>
+            <!-- 统计指标面板 -->
+            <div class="analysis-panel">
+                <h4>统计分析结果</h4>
+                <!-- 主效应列表 -->
+                <div>
+                    <h5>主效应值</h5>
+                    <ul id="mainEffectsList"></ul>
+                </div>
+                <!-- 方差分析表 -->
+                <div class="mt-3">
+                    <h5>方差分析表 (ANOVA)</h5>
+                    <table class="table table-sm">
+                        <tr><th>变异来源</th><th>SS</th><th>df</th><th>MS</th><th>F值</th></tr>
+                        <tbody id="anovaTableBody"></tbody>
+                    </table>
+                </div>
+                <!-- 回归方程式 -->
+                <div class="mt-3">
+                    <h5>回归方程式</h5>
+                    <p id="regressionEquation" class="equation-display"></p>
+                </div>
+            </div>
+        </div>
+        <!-- 依赖库 -->
+        <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+        <script src="https://cdn.jsdelivr.net/npm/chart.js@3.9.1/dist/chart.min.js"></script>
+        <script>
+            // -------------------------
+            // 全局变量
+            // -------------------------
+            let factorCount = 2;         
+            let levelCount = 2;          
+            let factors = [];             
+            let designMatrix = [];        
+            let responseValues = [];       
+            let mainEffectChart, residualChart;
+            // -------------------------
+            // 因子配置UI更新
+            // -------------------------
+            function updateFactorUI() {
+                factorCount = parseInt(document.getElementById('factorCount').value);
+                updateLevelUI();
+            }
+            function updateLevelUI() {
+                levelCount = parseInt(document.getElementById('levelCount').value);
+                const factorSection = document.getElementById('factorSection');
+                factorSection.innerHTML = '';
+                for (let i = 0; i < factorCount; i++) {
+                    factorSection.innerHTML += `
+                        <div class="factor-group">
+                            <h5>因子${i + 1} 水平配置</h5>
+                            ${generateLevelInputs(i, levelCount)}
+                        </div>
+                    `;
+                }
+            }
+            function generateLevelInputs(factorIndex, levelCount) {
+                let inputs = '';
+                for (let l = 0; l < levelCount; l++) {
+                    const levelName = levelCount === 2 ? 
+                        (l === 0 ? '低水平 (-1)' : '高水平 (+1)') : 
+                        (l === 0 ? '低水平 (-1)' : l === 1 ? '中水平 (0)' : '高水平 (+1)');
+                    inputs += `
+                        <div class="level-input">
+                            <label class="form-label">${levelName}</label>
+                            <input type="number" class="form-control" 
+                                   id="factor${factorIndex + 1}Level${l + 1}" 
+                                   value="${getDefaultLevelValue(factorIndex, l + 1)}">
+                            <div class="alert-danger" id="factor${factorIndex + 1}Level${l + 1}Error"></div>
+                        </div>
+                    `;
+                }
+                return inputs;
+            }
+            function getDefaultLevelValue(factorIndex, levelIndex) {
+                if (levelCount === 2) {
+                    return factorIndex === 0 ? (levelIndex === 1 ? 180 : 220) : 
+                                               (levelIndex === 1 ? 50 : 70);
+                } else {
+                    return factorIndex === 0 ? [180, 200, 220][levelIndex - 1] : 
+                                               [50, 60, 70][levelIndex - 1];
+                }
+            }
+            // -------------------------
+            // 生成实验计划
+            // -------------------------
+            function generateExperimentPlan() {
+                document.querySelectorAll('.alert-danger').forEach(el => el.style.display = 'none');
+                factors = [];
+                for (let i = 0; i < factorCount; i++) {
+                    const levels = [];
+                    for (let l = 0; l < levelCount; l++) {
+                        const inputId = `factor${i + 1}Level${l + 1}`;
+                        const inputElement = document.getElementById(inputId);
+                        if (!inputElement) {
+                            console.error(`元素 ${inputId} 未找到`);
+                            continue;
+                        }
+                        const value = parseFloat(inputElement.value);
+                        const errorElement = document.getElementById(`${inputId}Error`);
+                        if (isNaN(value)) {
+                            errorElement.textContent = '请输入有效的数字';
+                            errorElement.style.display = 'block';
+                            return;
+                        }
+                        levels.push(value);
+                    }
+                    factors.push(levels);
+                }
+                let levelOrderValid = true;
+                for (const levels of factors) {
+                    if (levelCount === 2 && levels[0] >= levels[1]) {
+                        levelOrderValid = false;
+                    }
+                    if (levelCount === 3 && (levels[0] >= levels[1] || levels[1] >= levels[2])) {
+                        levelOrderValid = false;
+                    }
+                }
+                if (!levelOrderValid) {
+                    alert(levelCount === 2 ? 
+                          '错误：2水平因子的低水平必须严格小于高水平！' : 
+                          '错误：3水平因子需满足 低水平 < 中水平 < 高水平！');
+                    return;
+                }
+                generateDesignMatrix();
+                renderExperimentTable();
+                document.getElementById('step2').classList.remove('d-none');
+                document.getElementById('step1').classList.add('d-none');
+            }
+            // -------------------------
+            // 生成设计矩阵
+            // -------------------------
+            function generateDesignMatrix() {
+                designMatrix = [];
+                const totalExperiments = Math.pow(levelCount, factorCount);
+                for (let idx = 0; idx < totalExperiments; idx++) {
+                    let levelCode = idx.toString(levelCount).padStart(factorCount, '0');
+                    if (levelCode.length > factorCount) {
+                        levelCode = levelCode.slice(-factorCount);
+                    }
+                    const codedValues = levelCode.split('').map(c => 
+                        (parseInt(c) * 2) / (levelCount - 1) - 1  
+                    );
+                    designMatrix.push(codedValues);
+                }
+            }
+            // -------------------------
+            // 渲染实验表
+            // -------------------------
+            function renderExperimentTable() {
+                const factorHeaders = document.getElementById('factorHeaders');
+                const experimentBody = document.getElementById('experimentBody');
+                factorHeaders.innerHTML = Array.from({ length: factorCount }, (_, i) => `
+                    <th>因子${i + 1} 实际值<br>（${levelCount}水平）</th>
+                `).join('');
+                experimentBody.innerHTML = designMatrix.map((row, idx) => {
+                    const actualValues = row.map((coded, i) => {
+                        const levels = factors[i];
+                        if (levelCount === 2) {
+                            return levels[0] + (levels[1] - levels[0]) * ((coded + 1) / 2);
+                        } else {
+                            const codedIndex = Math.round((coded + 1) * (levelCount - 1) / 2);
+                            return levels[codedIndex];
+                        }
+                    }).map(v => v.toFixed(2));
+                    return `
+                        <tr>
+                            <td>${idx + 1}</td>
+                            <td>${row.map(v => v.toFixed(2)).join(' ')}</td>
+                            ${actualValues.map(v => `<td>${v}</td>`).join('')}
+                            <td><input type="number" class="response-input" data-index="${idx + 1}"></td>
+                        </tr>
+                    `;
+                }).join('');
+            }
+            // -------------------------
+            // 文件上传功能
+            // -------------------------
+            function triggerFileUpload() {
+                document.getElementById('dataUpload').click();
+            }
+            document.getElementById('dataUpload').addEventListener('change', async (e) => {
+                const file = e.target.files[0];
+                if (!file || !file.name.endsWith('.csv')) {
+                    alert('仅支持CSV文件，请重新选择');
+                    return;
+                }
+                try {
+                    const csv = await file.text();
+                    const data = validateAndProcessCSV(csv);
+                    fillUIWithData(data);
+                } catch (error) {
+                    alert(`数据解析失败：${error.message}`);
+                }
+            });
+            function validateAndProcessCSV(csv) {
+                const rows = csv.split('\n').map(row => row.split(',').map(cell => cell.trim()));
+                const header = rows[0];
+                if (!header.includes('因子名称') || !header.includes('响应值')) {
+                    throw new Error('CSV文件缺少必需列：因子名称或响应值');
+                }
+                const levelHeaders = header.filter(h => h.startsWith('水平'));
+                const levelCountFile = levelHeaders.length;
+                if (levelCountFile !== 2 && levelCountFile !== 3) {
+                    throw new Error('仅支持2水平或3水平实验设计');
+                }
+                const factorsFile = [];
+                const responseValuesFile = [];
+                for (let i = 1; i < rows.length; i++) {
+                    const row = rows[i];
+                    if (row.length < header.length) continue;
+                    const levels = levelHeaders.map(h => parseFloat(row[header.indexOf(h)]));
+                    const response = parseFloat(row[header.indexOf('响应值')]);
+                    if (levels.some(isNaN) || isNaN(response)) {
+                        throw new Error(`第${i + 1}行存在无效数值`);
+                    }
+                    if (levelCountFile === 2 && levels[0] >= levels[1] ||
+                        levelCountFile === 3 && (levels[0] >= levels[1] || levels[1] >= levels[2])) {
+                        throw new Error(`第${i + 1}行水平值需按低→中→高递增`);
+                    }
+                    factorsFile.push(levels);
+                    responseValuesFile.push(response);
+                }
+                return { factors: factorsFile, levelCount: levelCountFile, responseValues: responseValuesFile };
+            }
+            function fillUIWithData(data) {
+                document.getElementById('factorCount').value = data.factors.length;
+                document.getElementById('levelCount').value = data.levelCount;
+                updateFactorUI();
+                data.factors.forEach((levels, i) => {
+                    levels.forEach((level, l) => {
+                        const inputId = `factor${i + 1}Level${l + 1}`;
+                        const inputElement = document.getElementById(inputId);
+                        if (inputElement) {
+                            inputElement.value = level;
+                        }
+                    });
+                });
+                generateExperimentPlan();
+                document.querySelectorAll('.response-input').forEach((input, idx) => {
+                    input.value = data.responseValues[idx];
+                });
+            }
+            // -------------------------
+            // 模板下载功能
+            // -------------------------
+            function downloadTemplate(factorCountTemp, levelCountTemp) {
+                const fileName = `doe_template_${factorCountTemp}factors_${levelCountTemp}levels.csv`;
+                const data = generateTemplateData(factorCountTemp, levelCountTemp);
+                const csvContent = data.map(row => row.join(',')).join('\n');
+                const blob = new Blob([csvContent], { type: 'text/csv' });
+                const link = document.createElement('a');
+                link.href = URL.createObjectURL(blob);
+                link.download = fileName;
+                link.click();
+            }
+            function generateTemplateData(factorCountTemp, levelCountTemp) {
+                const header = ['因子名称', ...Array.from({ length: levelCountTemp }, (_, i) => `水平${i + 1}`), '响应值'];
+                let sampleData = [];
+                if (factorCountTemp === 3 && levelCountTemp === 2) {
+                    sampleData = [
+                        ['温度', '180', '220', '150'],
+                        ['压力', '50', '70', '160'],
+                        ['时间', '30', '60', '170']
+                    ];
+                } else if (factorCountTemp === 3 && levelCountTemp === 3) {
+                    sampleData = [
+                        ['温度', '180', '200', '220', '180'],
+                        ['压力', '50', '60', '70', '190'],
+                        ['时间', '30', '45', '60', '200']
+                    ];
+                } else if (factorCountTemp === 2 && levelCountTemp === 2) {
+                    sampleData = [
+                        ['温度', '180', '220', '150'],
+                        ['压力', '50', '70', '180']
+                    ];
+                } else if (factorCountTemp === 2 && levelCountTemp === 3) {
+                    sampleData = [
+                        ['温度', '180', '200', '220', '200'],
+                        ['压力', '50', '60', '70', '190']
+                    ];
+                }
+                return [header, ...sampleData];
+            }
+            // -------------------------
+            // 统计分析功能
+            // -------------------------
+            function performStatisticalAnalysis() {
+                responseValues = Array.from(document.querySelectorAll('.response-input'))
+                    .map(input => parseFloat(input.value));
+                if (responseValues.some(isNaN)) {
+                    alert('请填写所有有效的响应值！');
+                    return;
+                }
+                const { mainEffects, anova, regressionEq, residuals, predicted } = calculateStatistics();
+                drawMainEffectChart(mainEffects);
+                drawResidualChart(predicted, residuals);
+                displayMainEffects(mainEffects);
+                displayANOVA(anova);
+                document.getElementById('regressionEquation').textContent = regressionEq;
+            }
+            function calculateStatistics() {
+                const yMean = mean(responseValues);
+                const mainEffects = [];
+                let ssTotal = 0, ssFactor = 0;
+                for (let i = 0; i < factorCount; i++) {
+                    const codedValues = designMatrix.map(row => row[i]);
+                    let effect = 0;
+                    if (levelCount === 2) {
+                        const highY = responseValues.filter((_, idx) => codedValues[idx] === 1);
+                        const lowY = responseValues.filter((_, idx) => codedValues[idx] === -1);
+                        effect = 2 * (mean(highY) - mean(lowY));
+                    } else {
+                        const effectSum = responseValues.reduce((acc, y, idx) => acc + y * codedValues[idx], 0);
+                        effect = (2 / responseValues.length) * effectSum;
+                    }
+                    mainEffects.push({ factor: `因子${i+1}`, effect: effect.toFixed(2) });
+                    ssFactor += (effect ** 2) * responseValues.length / (4 * levelCount);
+                }
+                ssTotal = responseValues.reduce((acc, y) => acc + (y - yMean) ** 2, 0);
+                const ssError = ssTotal - ssFactor;
+                const dfFactor = factorCount;
+                const dfError = responseValues.length - factorCount - 1;
+                const msFactor = ssFactor / dfFactor;
+                const msError = ssError / dfError;
+                const fValue = msFactor / msError;
+                const regressionEq = `Y = ${yMean.toFixed(2)}` + 
+                    mainEffects.map(e => ` + ${e.effect}×${e.factor}`).join('');
+                const predicted = designMatrix.map(row => 
+                    yMean + row.map((coded, i) => parseFloat(mainEffects[i].effect) * coded / 2).reduce((a, b) => a + b, 0)
+                );
+                const residuals = responseValues.map((y, idx) => y - predicted[idx]);
+                return { mainEffects, anova: { ssTotal, ssFactor, ssError, dfFactor, dfError, msFactor, msError, fValue }, 
+                         regressionEq, residuals, predicted };
+            }
+            function drawMainEffectChart(effects) {
+                const ctx = document.getElementById('mainEffectChart').getContext('2d');
+                mainEffectChart?.destroy();
+                mainEffectChart = new Chart(ctx, {
+                    type: 'bar',
+                    data: {
+                        labels: effects.map(e => e.factor),
+                        datasets: [{
+                            label: '主效应值',
+                            data: effects.map(e => parseFloat(e.effect)),
+                            backgroundColor: effects.map(e => e.effect > 0 ? '#4CAF50' : '#F44336'),
+                            borderColor: '#333'
+                        }]
+                    },
+                    options: {
+                        scales: { y: { title: { display: true, text: '效应强度' } } }
+                    }
+                });
+            }
+            function drawResidualChart(predicted, residuals) {
+                const ctx = document.getElementById('residualChart').getContext('2d');
+                residualChart?.destroy();
+                residualChart = new Chart(ctx, {
+                    type: 'scatter',
+                    data: {
+                        datasets: [{
+                            label: '残差',
+                            data: predicted.map((y, idx) => ({ x: y, y: residuals[idx] })),
+                            borderColor: '#6c757d',
+                            pointRadius: 4
+                        }]
+                    },
+                    options: {
+                        scales: {
+                            x: { title: { display: true, text: '预测响应值 (Y^)' } },
+                            y: { title: { display: true, text: '残差 (Y - Y^)' } }
+                        }
+                    }
+                });
+            }
+            function displayMainEffects(effects) {
+                document.getElementById('mainEffectsList').innerHTML = 
+                    effects.map(e => `<li>${e.factor}：${e.effect}</li>`).join('');
+            }
+            function displayANOVA(anova) {
+                document.getElementById('anovaTableBody').innerHTML = `
+                    <tr><td>因子</td><td>${anova.ssFactor.toFixed(2)}</td><td>${anova.dfFactor}</td><td>${anova.msFactor.toFixed(2)}</td><td>${anova.fValue.toFixed(2)}</td></tr>
+                    <tr><td>误差</td><td>${anova.ssError.toFixed(2)}</td><td>${anova.dfError}</td><td>${anova.msError.toFixed(2)}</td><td>-</td></tr>
+                `;
+            }
+            function mean(arr) {
+                return arr.length === 0 ? 0 : arr.reduce((a, b) => a + b, 0) / arr.length;
+            }
+            function goBackToStep1() {
+                document.getElementById('step1').classList.remove('d-none');
+                document.getElementById('step2').classList.add('d-none');
+                factorCount = parseInt(document.getElementById('factorCount').value);
+                levelCount = parseInt(document.getElementById('levelCount').value);
+                updateFactorUI();
+            }
+            // -------------------------
+            // 随机生成响应值（修改范围为50-500）
+            // -------------------------
+            function generateRandomResponses() {
+                // 确保在步骤2且实验计划已生成时执行
+                if (document.getElementById('step2').classList.contains('d-none')) return;
+                const inputs = document.querySelectorAll('.response-input');
+                if (inputs.length === 0) {
+                    console.error('未找到响应值输入框');
+                    return;
+                }
+                inputs.forEach(input => {
+                    // 生成50-500的随机整数（包含边界值）
+                    input.value = Math.floor(Math.random() * 451 + 50);
+                });
+                responseValues = Array.from(inputs).map(input => parseFloat(input.value));
+            }
+            window.onload = () => {
+                updateFactorUI();
+                updateLevelUI();
+            };
+        </script>
+    </div>
+</body>
+</html>
+
