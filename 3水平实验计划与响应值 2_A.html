@@ -1,0 +1,253 @@
+3水平实验
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <title>多水平实验设计平台</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css">
+    <style>
+       .doe-container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+       .step-section { margin-bottom: 30px; padding: 25px; border: 1px solid #e9ecef; border-radius: 12px; }
+       .factor-group { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; margin: 25px 0; }
+       .level-input { margin: 10px 0; }
+       .response-input { width: 100%; padding: 8px; border: 1px solid #ddd; border-radius: 6px; }
+       .alert-danger { color: #dc3545; font-size: 0.9em; margin-top: 10px; display: none; }
+    </style>
+</head>
+<body>
+    <div class="doe-container">
+        <!-- 系统标题栏 -->
+        <div class="d-flex justify-content-between align-items-center mb-4">
+            <h2 class="text-primary">多水平实验设计平台</h2>
+            <div class="version-info">V1.1 实验计划生成版 | 2025.04.15</div>
+        </div>
+        <!-- 步骤1：实验参数配置 -->
+        <div class="step-section" id="step1">
+            <h3 class="mb-4">❶ 配置实验参数</h3>
+            <!-- 因子数与水平数选择 -->
+            <div class="row mb-4">
+                <div class="col-md-4">
+                    <label class="form-label">因子数量</label>
+                    <select class="form-control" id="factorCount" onchange="updateFactorUI()">
+                        <option value="2">2个因子</option>
+                        <option value="3">3个因子</option>
+                    </select>
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label">因子水平数</label>
+                    <select class="form-control" id="levelCount" onchange="updateLevelUI()">
+                        <option value="2">2水平 (-1, +1)</option>
+                        <option value="3">3水平 (-1, 0, +1)</option>
+                    </select>
+                </div>
+            </div>
+            <!-- 因子水平输入区域 -->
+            <div id="factorSection" class="mt-5"></div>
+            <button class="btn btn-primary btn-lg mt-4" onclick="generateExperimentPlan()">
+                生成实验计划 <i class="bi bi-table"></i>
+            </button>
+        </div>
+        <!-- 步骤2：实验计划展示 -->
+        <div class="step-section d-none" id="step2">
+            <h3 class="mb-4">❷ 实验计划表格</h3>
+            <div class="table-responsive">
+                <table class="table table-hover table-striped">
+                    <thead>
+                        <tr>
+                            <th>实验序号</th>
+                            <th>因子编码值</th>
+                            <th id="factorHeaders"></th>
+                            <th>响应值 (Y)</th>
+                        </tr>
+                    </thead>
+                    <tbody id="experimentBody"></tbody>
+                </table>
+            </div>
+            <div class="mt-4">
+                <button class="btn btn-secondary" onclick="goBackToStep1()">
+                    返回参数配置 <i class="bi bi-arrow-left"></i>
+                </button>
+                <button class="btn btn-info ms-3" onclick="generateRandomResponses()">
+                    随机生成响应值 <i class="bi bi-random"></i>
+                </button>
+            </div>
+        </div>
+    </div>
+    <!-- 依赖库 -->
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+    <script>
+        // -------------------------
+        // 全局变量
+        // -------------------------
+        let factorCount = 2;          // 当前因子数（2或3）
+        let levelCount = 2;           // 当前水平数（2或3）
+        let factors = [];             // 存储因子水平信息
+        let designMatrix = [];        // 实验设计矩阵（编码值）
+        // -------------------------
+        // 动态更新因子UI
+        // -------------------------
+        function updateFactorUI() {
+            factorCount = parseInt(document.getElementById('factorCount').value);
+            updateLevelUI(); // 同步更新水平输入框
+        }
+        function updateLevelUI() {
+            levelCount = parseInt(document.getElementById('levelCount').value);
+            const factorSection = document.getElementById('factorSection');
+            factorSection.innerHTML = '';
+            for (let i = 0; i < factorCount; i++) {
+                factorSection.innerHTML += `
+                    <div class="factor-group">
+                        <h5>因子${i+1} 水平配置</h5>
+                        ${generateLevelInputs(i+1, levelCount)}
+                    </div>
+                `;
+            }
+        }
+        // 生成水平输入框（根据水平数）
+        function generateLevelInputs(factorIndex, levelCount) {
+            let inputs = '';
+            for (let l = 0; l < levelCount; l++) {
+                const levelName = levelCount === 2 ? 
+                    (l === 0 ? '低水平 (-1)' : '高水平 (+1)') : 
+                    (l === 0 ? '低水平 (-1)' : l === 1 ? '中水平 (0)' : '高水平 (+1)');
+                inputs += `
+                    <div class="level-input">
+                        <label class="form-label">${levelName}</label>
+                        <input type="number" class="form-control" 
+                               id="factor${factorIndex}Level${l+1}" 
+                               value="${getDefaultLevelValue(factorIndex, l+1)}">
+                        <div class="alert-danger" id="factor${factorIndex}Level${l+1}Error"></div>
+                    </div>
+                `;
+            }
+            return inputs;
+        }
+        // 获取默认水平值
+        function getDefaultLevelValue(factorIndex, levelIndex) {
+            if (levelCount === 2) {
+                return factorIndex === 1 ? (levelIndex === 1 ? 180 : 220) : 
+                                           (levelIndex === 1 ? 50 : 70);
+            } else {
+                return factorIndex === 1 ? [180, 200, 220][levelIndex-1] : 
+                                           [50, 60, 70][levelIndex-1];
+            }
+        }
+        // -------------------------
+        // 生成实验设计矩阵
+        // -------------------------
+        function generateDesignMatrix() {
+            designMatrix = [];
+            const totalExperiments = Math.pow(levelCount, factorCount);
+            for (let idx = 0; idx < totalExperiments; idx++) {
+                const levelCode = idx.toString(levelCount).padStart(factorCount, '0');
+                const codedValues = levelCode.split('').map(c => 
+                    (parseInt(c) * 2) / (levelCount - 1) - 1  // 正确映射编码值
+                );
+                designMatrix.push(codedValues);
+            }
+        }
+        // -------------------------
+        // 生成实验计划（带完整验证）
+        // -------------------------
+        function generateExperimentPlan() {
+            // 1. 清除之前的错误提示
+            document.querySelectorAll('.alert-danger').forEach(el => el.style.display = 'none');
+            // 2. 收集因子水平并验证数值有效性
+            factors = [];
+            for (let i = 0; i < factorCount; i++) {
+                const levels = [];
+                for (let l = 0; l < levelCount; l++) {
+                    const inputId = `factor${i+1}Level${l+1}`;
+                    const value = parseFloat(document.getElementById(inputId).value);
+                    const errorElement = document.getElementById(`${inputId}Error`);
+                    if (isNaN(value)) {
+                        errorElement.textContent = '请输入有效的数字';
+                        errorElement.style.display = 'block';
+                        return;
+                    }
+                    levels.push(value);
+                }
+                factors.push(levels);
+            }
+            // 3. 验证水平值顺序
+            let levelOrderValid = true;
+            for (const levels of factors) {
+                if (levelCount === 2 && levels[0] >= levels[1]) {
+                    levelOrderValid = false;
+                    break;
+                }
+                if (levelCount === 3 && (levels[0] >= levels[1] || levels[1] >= levels[2])) {
+                    levelOrderValid = false;
+                    break;
+                }
+            }
+            if (!levelOrderValid) {
+                alert(levelCount === 2 ? 
+                      '错误：2水平因子的低水平必须严格小于高水平！' : 
+                      '错误：3水平因子需满足 低水平 < 中水平 < 高水平！');
+                return;
+            }
+            // 4. 生成并渲染设计矩阵
+            generateDesignMatrix();
+            renderExperimentTable();
+            document.getElementById('step2').classList.remove('d-none');
+            document.getElementById('step1').classList.add('d-none');
+        }
+        // -------------------------
+        // 渲染实验表
+        // -------------------------
+        function renderExperimentTable() {
+            const factorHeaders = document.getElementById('factorHeaders');
+            const experimentBody = document.getElementById('experimentBody');
+            // 生成因子表头
+            factorHeaders.innerHTML = factors.map((_, i) => `
+                <th>因子${i+1} 实际值<br>（${levelCount}水平）</th>
+            `).join('');
+            // 生成表格行
+            experimentBody.innerHTML = designMatrix.map((row, idx) => {
+                const actualValues = row.map((coded, i) => {
+                    const levels = factors[i];
+                    if (levelCount === 2) {
+                        // 2水平线性映射
+                        return levels[0] + (levels[1] - levels[0]) * (coded + 1) / 2;
+                    } else {
+                        // 3水平直接对应输入的低/中/高
+                        const codedIndex = Math.round((coded + 1) * (levelCount - 1) / 2);
+                        return levels[codedIndex];
+                    }
+                }).map(v => v.toFixed(2));
+                return `
+                    <tr>
+                        <td>${idx + 1}</td>
+                        <td>${row.map(v => v.toFixed(2)).join(' ')}</td>
+                        ${actualValues.map(v => `<td>${v}</td>`).join('')}
+                        <td><input type="number" class="response-input" data-index="${idx + 1}"></td>
+                    </tr>
+                `;
+            }).join('');
+        }
+        // -------------------------
+        // 随机生成响应值
+        // -------------------------
+        function generateRandomResponses() {
+            const inputs = document.querySelectorAll('.response-input');
+            inputs.forEach(input => {
+                input.value = Math.floor(Math.random() * 200 + 100); // 生成100-299的响应值
+            });
+        }
+        // -------------------------
+        // 页面控制函数
+        // -------------------------
+        function goBackToStep1() {
+            document.getElementById('step1').classList.remove('d-none');
+            document.getElementById('step2').classList.add('d-none');
+        }
+        // 初始化默认配置
+        window.onload = () => {
+            updateFactorUI();
+            updateLevelUI();
+        };
+    </script>
+</body>
+</html>
+
